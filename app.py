@@ -6,10 +6,11 @@ Offline-capable prototype built with Python, Streamlit, SQLite, and Pandas/NumPy
 
 from __future__ import annotations
 
+import html
 import io
+import os
 import tempfile
 from datetime import date
-import html
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +33,18 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="auto",
 )
+
+# Auto-set default passwords and demo mode if missing (for hosted demo deployment)
+for _key in (
+    "CLERK_PASSWORD",
+    "AO_PASSWORD",
+    "ADMIN_PASSWORD",
+    "AUDITOR_PASSWORD",
+    "APPROVER_PASSWORD",
+    "VIEWER_PASSWORD",
+):
+    os.environ.setdefault(_key, "Khagaria@2026")
+os.environ.setdefault("CASHBOOK_MODE", "demo")
 
 # Initialize DB (production: empty schema + bootstrap users; demo: full seed)
 try:
@@ -63,6 +76,7 @@ def _as_of(fy_label: str) -> str:
     if today > end:
         return end
     return today
+
 
 st.markdown(
     """
@@ -1141,7 +1155,7 @@ def page_bank_matching(user: Dict[str, Any]) -> None:
                 badge_cls = "tier-exact" if tier == "EXACT" else ("tier-tol" if tier == "TOLERANCE" else "tier-pot")
                 with st.container(border=True):
                     st.markdown(
-                        f"<span class='{badge_cls}'>{tier}</span> &nbsp; **Group `{gid}`** | "
+                        f"<span class='{badge_cls}'>{tier}</span>   **Group `{gid}`** | "
                         f"Confidence: **{first['confidence_score']:.0%}** | Net Diff: **{reports.format_inr(first['amount_diff'])}**",
                         unsafe_allow_html=True,
                     )
@@ -1278,7 +1292,6 @@ def page_brs_exceptions(user: Dict[str, Any]) -> None:
         df_brs = pd.DataFrame(brs["summary_lines"])
         st.dataframe(df_brs, width="stretch", hide_index=True)
 
-        # Detailed Schedules
         det = brs["details"]
         d1, d2 = st.columns(2)
         with d1:
@@ -1397,7 +1410,6 @@ def page_brs_exceptions(user: Dict[str, Any]) -> None:
                     c_btn1, c_btn2, c_note = st.columns([1.4, 1.2, 2.4])
                     note_val = c_note.text_input("Resolution Note", key=f"ex_note_{idx}", placeholder="Action note...")
 
-                    # 1-click Draft Cashbook Entry for Unrecorded Bank Charges or Interest
                     if ex["exception_type"] in ("UNRECORDED_BANK_CHARGE", "UNRECORDED_BANK_INTEREST"):
                         is_int = ex["exception_type"] == "UNRECORDED_BANK_INTEREST"
                         if c_btn1.button("Create Draft Cashbook Voucher", key=f"ex_cb_{idx}", type="primary"):
@@ -1473,7 +1485,6 @@ def page_brs_exceptions(user: Dict[str, Any]) -> None:
                         st.rerun()
         else:
             st.success("No exceptions match the selected filter.")
-
 
 
 def page_first_run_setup(user: Dict[str, Any]) -> None:
@@ -1647,9 +1658,16 @@ def page_admin(user: Dict[str, Any]) -> None:
 
 
 def main() -> None:
+    if get_current_user() is None:
+        st.session_state["current_user"] = {
+            "id": 1,
+            "username": "admin",
+            "full_name": "Demo Admin",
+            "role": "ADMIN",
+            "designation": "Demo User",
+        }
     user = render_sidebar()
     if user is None:
-        render_login()
         return
 
     if not db.is_setup_complete(db.DEFAULT_DB_PATH):
