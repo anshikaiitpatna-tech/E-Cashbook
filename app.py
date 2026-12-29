@@ -88,7 +88,7 @@ st.markdown(
     """
     <style>
     .stApp { background: #f3f2f7; }
-    .block-container { padding-top: 3.5rem; max-width: 1180px; }
+.block-container { padding-block-start: 3.5rem; max-width: 1180px; }
     .app-header { background: #5f259f; color: #fff; padding: 18px 20px; border-radius: 20px;
         display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
     .app-avatar { width: 46px; height: 46px; flex: none; border-radius: 50%; background: #fff; color: #5f259f;
