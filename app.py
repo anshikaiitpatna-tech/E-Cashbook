@@ -56,6 +56,12 @@ except RuntimeError as exc:
 
 TODAY = date.today()
 
+DEMO_ROLES = {
+    "ADMIN": ("admin", "Demo Admin", "Administrator"),
+    "ACCOUNTS_OFFICER": ("ao", "Demo Accounts Officer", "Accounts Officer"),
+    "CLERK": ("clerk", "Demo Clerk", "Dealing Clerk"),
+}
+
 
 def _active_fy() -> str:
     labels = db.list_fy_labels(db.DEFAULT_DB_PATH)
@@ -135,6 +141,8 @@ def get_current_user() -> Optional[Dict[str, Any]]:
 
 
 def set_current_user(user: Dict[str, Any]) -> None:
+    st.session_state["signed_out"] = False
+    st.query_params.pop("logged_out", None)
     st.session_state["current_user"] = {
         "id": user["id"],
         "username": user["username"],
@@ -145,7 +153,7 @@ def set_current_user(user: Dict[str, Any]) -> None:
 
 
 def render_sidebar() -> Optional[Dict[str, Any]]:
-    """Sidebar holds settings only: language, financial year, sign out."""
+    """Sidebar holds settings only: language, demo role switch, financial year, sign out."""
     with st.sidebar:
         lang = st.session_state.get("lang", "en")
         tr.set_lang(lang)
@@ -163,6 +171,28 @@ def render_sidebar() -> Optional[Dict[str, Any]]:
         if not user:
             return None
 
+        role_keys = list(DEMO_ROLES.keys())
+        cur_role = user["role"] if user["role"] in DEMO_ROLES else "ADMIN"
+        chosen_role = st.selectbox(
+            "Demo Role / भूमिका",
+            role_keys,
+            index=role_keys.index(cur_role),
+            format_func=lambda r: db.ROLES.get(r, r),
+            key="demo_role_switch",
+        )
+        if chosen_role != user["role"]:
+            uname, fname, desig = DEMO_ROLES[chosen_role]
+            set_current_user(
+                {
+                    "id": user["id"],
+                    "username": uname,
+                    "full_name": fname,
+                    "role": chosen_role,
+                    "designation": desig,
+                }
+            )
+            st.rerun()
+
         labels = db.list_fy_labels(db.DEFAULT_DB_PATH)
         if labels:
             current = _active_fy()
@@ -172,7 +202,9 @@ def render_sidebar() -> Optional[Dict[str, Any]]:
                 st.session_state["fy_label"] = chosen
                 st.rerun()
 
-        if st.button(tr.t("sign_out"), icon=":material/logout:"):
+        if st.button(tr.t("sign_out"), icon=":material/logout:", key="sign_out_btn"):
+            st.session_state["signed_out"] = True
+            st.query_params["logged_out"] = "1"
             st.session_state.pop("current_user", None)
             st.rerun()
         return user
@@ -1155,7 +1187,7 @@ def page_bank_matching(user: Dict[str, Any]) -> None:
                 badge_cls = "tier-exact" if tier == "EXACT" else ("tier-tol" if tier == "TOLERANCE" else "tier-pot")
                 with st.container(border=True):
                     st.markdown(
-                        f"<span class='{badge_cls}'>{tier}</span>   **Group `{gid}`** | "
+                        f"<span class='{badge_cls}'>{tier}</span>   **Group `{gid}`** | "
                         f"Confidence: **{first['confidence_score']:.0%}** | Net Diff: **{reports.format_inr(first['amount_diff'])}**",
                         unsafe_allow_html=True,
                     )
@@ -1628,6 +1660,8 @@ def page_admin(user: Dict[str, Any]) -> None:
                     st.error(msg)
                 else:
                     db.restore_database(tmp, db.DEFAULT_DB_PATH, user["username"], user["role"])
+                    st.session_state["signed_out"] = True
+                    st.query_params["logged_out"] = "1"
                     st.session_state.pop("current_user", None)
                     st.success("Database restored. Please sign in again.")
                     st.rerun()
@@ -1652,22 +1686,30 @@ def page_admin(user: Dict[str, Any]) -> None:
             confirm_reset = st.checkbox("Yes, reset database and re-seed demo dataset", value=False)
             if st.button("Reset & Re-Seed Demo Data", type="primary", disabled=not confirm_reset):
                 seed_data.reset_and_seed(db.DEFAULT_DB_PATH)
+                st.session_state["signed_out"] = True
+                st.query_params["logged_out"] = "1"
                 st.session_state.pop("current_user", None)
                 st.success("Database reset and freshly seeded!")
                 st.rerun()
 
 
 def main() -> None:
-    if get_current_user() is None:
+    if (
+        get_current_user() is None
+        and not st.session_state.get("signed_out", False)
+        and st.query_params.get("logged_out") != "1"
+    ):
         st.session_state["current_user"] = {
             "id": 1,
             "username": "admin",
             "full_name": "Demo Admin",
             "role": "ADMIN",
-            "designation": "Demo User",
+            "designation": "Administrator",
         }
+
     user = render_sidebar()
     if user is None:
+        render_login()
         return
 
     if not db.is_setup_complete(db.DEFAULT_DB_PATH):
